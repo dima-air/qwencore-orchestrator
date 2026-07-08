@@ -1,0 +1,179 @@
+{
+  "title": "SmartLMS Production Dashboard",
+  "uid": "smartlms-prod-v1",
+  "schemaVersion": 38,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-1h", "to": "now" },
+  "tags": ["smartlms", "production"],
+  "templating": {
+    "list": [
+      {
+        "name": "slug",
+        "type": "query",
+        "datasource": "Prometheus",
+        "query": "label_values(smartlms_scenario_runs_total, slug)",
+        "refresh": 2,
+        "includeAll": true,
+        "allValue": ".*",
+        "label": "Сценарий"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Scenario Runs Rate (5m)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (slug, status) (rate(smartlms_scenario_runs_total{slug=~\"$slug\"}[5m]))",
+          "legendFormat": "{{slug}} — {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Active Browser Sessions",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "options": { "colorMode": "background", "graphMode": "none" },
+      "targets": [
+        {
+          "expr": "sum(smartlms_active_browser_sessions)",
+          "legendFormat": "Всего активных"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Orchestrator Queue Depth",
+      "type": "gauge",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "options": { "reduceOptions": { "calcs": ["last"] }, "minVizValue": 0, "maxVizValue": 100 },
+      "fieldConfig": { "defaults": { "thresholds": { "steps": [
+        { "color": "green", "value": 0 },
+        { "color": "yellow", "value": 20 },
+        { "color": "red", "value": 50 }
+      ]} } },
+      "targets": [
+        {
+          "expr": "smartlms_orchestrator_queue_depth{queue_name=\"main\"}",
+          "legendFormat": "Очередь"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "API Request Latency p95 (5m)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, endpoint) (rate(smartlms_api_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "p95 {{endpoint}}"
+        },
+        {
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(smartlms_api_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "p50 (медиана)"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "id": 5,
+      "title": "Scenario Duration Distribution",
+      "type": "heatmap",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "expr": "sum by (le) (rate(smartlms_scenario_duration_seconds_bucket{slug=~\"$slug\"}[5m]))",
+          "legendFormat": "{{le}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "id": 6,
+      "title": "Robin Import Success Rate (1h)",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 8 },
+      "options": { "colorMode": "background", "reduceOptions": { "calcs": ["last"] } },
+      "fieldConfig": { "defaults": { "unit": "percent", "thresholds": { "steps": [
+        { "color": "red", "value": 0 },
+        { "color": "yellow", "value": 70 },
+        { "color": "green", "value": 90 }
+      ]} } },
+      "targets": [
+        {
+          "expr": "sum(rate(smartlms_robin_imports_total{status=\"success\"}[1h])) / sum(rate(smartlms_robin_imports_total[1h])) * 100",
+          "legendFormat": "Успех %"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Celery Workers Active",
+      "type": "bargauge",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 8 },
+      "options": { "orientation": "horizontal" },
+      "targets": [
+        {
+          "expr": "smartlms_celery_workers_active",
+          "legendFormat": "{{queue}} / {{hostname}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Database Connections",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "targets": [
+        {
+          "expr": "smartlms_database_connections_active",
+          "legendFormat": "Активных соединений"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "API Requests Total (5m rate)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "targets": [
+        {
+          "expr": "sum by (method, status_code) (rate(smartlms_api_requests_total[5m]))",
+          "legendFormat": "{{method}} {{status_code}}"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Browser Sessions by Mode",
+      "type": "piechart",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 24 },
+      "targets": [
+        {
+          "expr": "smartlms_active_browser_sessions",
+          "legendFormat": "{{execution_mode}}"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Robin Transpile Duration (p95)",
+      "type": "stat",
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 24 },
+      "options": { "reduceOptions": { "calcs": ["last"] } },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, rate(smartlms_robin_transpile_duration_seconds_bucket[10m]))",
+          "legendFormat": "p95 транспиляция"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+# ==========================================
+# 1. Окружение и системные файлы
+# ==========================================
+.env
+.env.local
+.env.*.local
+*.env
+.cursor/          # Настройки Cursor (по желанию, лучше скрыть)
+.ruff_cache/      # Кэш линтера Ruff
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.swp
+.DS_Store
+Thumbs.db
+
+# ==========================================
+# 2. Python и виртуальное окружение (backend)
+# ==========================================
+backend/.venv/
+backend/venv/
+backend/env/
+backend/ENV/
+backend/__pycache__/
+backend/**/*.py[cod]
+backend/*$py.class
+backend/.pytest_cache/
+backend/htmlcov/
+backend/.flake8
+
+# ==========================================
+# 3. Базы данных, Логи и Тяжелые медиа-файлы
+# ==========================================
+# Исключаем локальную SQLite и папки с данными Docker-томов
+backend/data/
+data/
+*.sqlite3
+*.db
+*.log
+
+# Папка с загрузками (SCORM-курсы, Excel, картинки)
+backend/data/uploads/
+data/uploads/
+frontend/
+
+# Локальная векторная база данных Chroma (RAG)
+backend/tests/
+backend/data/chroma/
+data/chroma/
+.chroma/
+
+# Тестовые артефакты и дебаг-логи агентов
+backend/agent_debug_*.ndjson
+backend/sco_import_last_run.json
+
+# ==========================================
+# 4. Node.js / Frontend-зависимости
+# ==========================================
+frontend/node_modules/
+frontend/.pnpm-store/
+frontend/dist/
+frontend/local_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ==========================================
+# 5. Мониторинг (Grafana, Prometheus, Filebeat)
+# ==========================================
+grafana/data/
+prometheus/data/
+filebeat/data/

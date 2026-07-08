@@ -1,0 +1,13 @@
+# Grafana provisioning — Dashboard provider
+apiVersion: 1
+
+providers:
+  - name: SmartLMS
+    orgId: 1
+    folder: SmartLMS
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/provisioning/dashboards

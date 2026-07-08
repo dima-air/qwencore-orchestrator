@@ -1,0 +1,1 @@
+"""SmartLMS backend application package."""

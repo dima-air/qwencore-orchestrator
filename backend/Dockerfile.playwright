@@ -1,0 +1,30 @@
+# Celery worker для browser_queue: Playwright + Chromium (официальный базовый образ).
+# Поддерживает headless (по умолчанию) и headed (через Xvfb, SMARTLMS_HEADED_MODE=true).
+# См. docker-compose.yml — сервис worker-browser.
+
+FROM mcr.microsoft.com/playwright/python:v1.51.0-noble
+
+WORKDIR /app
+
+# Xvfb + x11vnc для headed-режима Playwright в Docker (DISPLAY=:99).
+# В headless-режиме не используются, но включены для отладки сценариев.
+RUN apt-get update -qq && apt-get install -y --no-install-recommends \
+    xvfb \
+    x11vnc \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --no-cache-dir uv
+
+COPY pyproject.toml ./
+COPY README.md ./
+COPY app ./app
+COPY scripts ./scripts
+COPY alembic.ini ./
+COPY alembic ./alembic
+
+RUN uv pip install --system ".[browser]" \
+    && playwright install chromium
+
+ENV PYTHONPATH=/app
+# Номер виртуального дисплея для headed-режима (запуск: xvfb-run -n 99 celery worker ...)
+ENV HEADED_DISPLAY=:99

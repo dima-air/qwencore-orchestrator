@@ -1,0 +1,497 @@
+# SmartLMS Production Docker Compose
+# Архитектура: 3 API инстанса + Nginx LB + PgPool + PostgreSQL primary/replica
+#              Redis Sentinel + Celery worker-pools (default × 3, browser-headless × 5, headed × 2)
+#              Prometheus + Grafana + ELK (Elasticsearch + Kibana + Filebeat) + pgbackrest
+
+# Требуемые env vars в smartlms/.env.production:
+#   DB_PASSWORD, REPL_PASSWORD, JWT_SECRET, SDO_ENCRYPTION_KEY,
+#   GRAFANA_PASSWORD, VERSION (default 1.0.0)
+
+x-api-base: &api-base
+  image: smartlms-backend:${VERSION:-1.0.0}
+  restart: unless-stopped
+  environment:
+    DATABASE_URL: postgresql+psycopg://smartlms:${DB_PASSWORD}@pgpool:5432/smartlms_prod
+    REDIS_URL: redis://redis-master:6379/0
+    CELERY_BROKER_URL: redis://redis-master:6379/0
+    CELERY_RESULT_BACKEND: redis://redis-master:6379/0
+    JWT_SECRET: ${JWT_SECRET}
+    SDO_ENCRYPTION_KEY: ${SDO_ENCRYPTION_KEY}
+    DEBUG: "false"
+  volumes:
+    - uploads_data:/app/data/uploads
+  depends_on:
+    pgpool:
+      condition: service_started
+    redis-master:
+      condition: service_healthy
+  deploy:
+    resources:
+      limits:
+        memory: 2G
+        cpus: "2.0"
+      restart_policy:
+        condition: any
+        delay: 5s
+        max_attempts: 3
+
+x-browser-base: &browser-base
+  image: smartlms-playwright:${VERSION:-1.0.0}
+  restart: unless-stopped
+  environment:
+    DATABASE_URL: postgresql+psycopg://smartlms:${DB_PASSWORD}@pgpool:5432/smartlms_prod
+    REDIS_URL: redis://redis-master:6379/0
+    CELERY_BROKER_URL: redis://redis-master:6379/0
+    CELERY_RESULT_BACKEND: redis://redis-master:6379/0
+    JWT_SECRET: ${JWT_SECRET}
+    SDO_ENCRYPTION_KEY: ${SDO_ENCRYPTION_KEY}
+  depends_on:
+    pgpool:
+      condition: service_started
+    redis-master:
+      condition: service_healthy
+
+services:
+
+  # ── Load Balancer ──────────────────────────────────────────────────────────
+  nginx:
+    image: nginx:1.25-alpine
+    volumes:
+      - ./nginx/nginx.production.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+      - frontend_dist:/usr/share/nginx/html:ro
+    ports:
+      - "443:443"
+      - "80:80"
+    depends_on:
+      - api-1
+      - api-2
+      - api-3
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "0.5"
+
+  # ── API instances (3 для отказоустойчивости) ──────────────────────────────
+  api-1:
+    <<: *api-base
+    environment:
+      <<: *api-base
+      INSTANCE_ID: api-1
+
+  api-2:
+    <<: *api-base
+    environment:
+      <<: *api-base
+      INSTANCE_ID: api-2
+
+  api-3:
+    <<: *api-base
+    environment:
+      <<: *api-base
+      INSTANCE_ID: api-3
+
+  # ── PostgreSQL Primary ────────────────────────────────────────────────────
+  postgres-primary:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: smartlms
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: smartlms_prod
+      POSTGRES_REPLICATION_USER: replicator
+      POSTGRES_REPLICATION_PASSWORD: ${REPL_PASSWORD}
+    command: >
+      postgres
+      -c max_connections=200
+      -c shared_buffers=2GB
+      -c effective_cache_size=6GB
+      -c wal_level=replica
+      -c max_wal_senders=5
+      -c hot_standby=on
+    volumes:
+      - pg_primary_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U smartlms -d smartlms_prod"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 8G
+          cpus: "4.0"
+
+  # ── PostgreSQL Replica ────────────────────────────────────────────────────
+  postgres-replica-1:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: smartlms
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: smartlms_prod
+      PGUSER: replicator
+      PGPASSWORD: ${REPL_PASSWORD}
+    command: >
+      bash -c "
+        until pg_isready -h postgres-primary -U smartlms; do sleep 2; done
+        pg_basebackup -h postgres-primary -D /var/lib/postgresql/data -U replicator -P -Xs -R
+        exec postgres
+      "
+    volumes:
+      - pg_replica1_data:/var/lib/postgresql/data
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: "2.0"
+
+  # ── PgPool (connection pooling + read load balancing) ────────────────────
+  pgpool:
+    image: bitnami/pgpool:4
+    restart: unless-stopped
+    environment:
+      PGPOOL_BACKEND_NODES: 0:postgres-primary:5432,1:postgres-replica-1:5432
+      PGPOOL_SR_CHECK_USER: smartlms
+      PGPOOL_SR_CHECK_PASSWORD: ${DB_PASSWORD}
+      PGPOOL_POSTGRES_USERNAME: smartlms
+      PGPOOL_POSTGRES_PASSWORD: ${DB_PASSWORD}
+      PGPOOL_ADMIN_USERNAME: pgpool_admin
+      PGPOOL_ADMIN_PASSWORD: ${DB_PASSWORD}
+      PGPOOL_ENABLE_LOAD_BALANCING: "yes"
+      PGPOOL_NUM_INIT_CHILDREN: 50
+      PGPOOL_MAX_POOL: 4
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+
+  # ── Redis master ──────────────────────────────────────────────────────────
+  redis-master:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: >
+      redis-server
+      --maxmemory 2gb
+      --maxmemory-policy allkeys-lru
+      --save 60 1000
+      --appendonly yes
+    volumes:
+      - redis_master_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+
+  # ── Redis Sentinel (HA) ───────────────────────────────────────────────────
+  redis-sentinel:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: >
+      sh -c "
+        echo 'sentinel monitor mymaster redis-master 6379 1' > /tmp/sentinel.conf
+        echo 'sentinel down-after-milliseconds mymaster 5000' >> /tmp/sentinel.conf
+        echo 'sentinel failover-timeout mymaster 10000' >> /tmp/sentinel.conf
+        redis-sentinel /tmp/sentinel.conf
+      "
+    depends_on:
+      redis-master:
+        condition: service_healthy
+
+  # ── Celery workers: default queue (3 реплики) ─────────────────────────────
+  worker-default-1:
+    <<: *api-base
+    command: >
+      celery -A app.celery_app worker
+      --queues=default
+      --concurrency=4
+      --loglevel=info
+      --max-tasks-per-child=100
+      --hostname=default-1@%h
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: "2.0"
+
+  worker-default-2:
+    <<: *api-base
+    command: >
+      celery -A app.celery_app worker
+      --queues=default
+      --concurrency=4
+      --loglevel=info
+      --max-tasks-per-child=100
+      --hostname=default-2@%h
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: "2.0"
+
+  worker-default-3:
+    <<: *api-base
+    command: >
+      celery -A app.celery_app worker
+      --queues=default
+      --concurrency=4
+      --loglevel=info
+      --max-tasks-per-child=100
+      --hostname=default-3@%h
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: "2.0"
+
+  # ── Celery Beat (scheduler) ───────────────────────────────────────────────
+  celery-beat:
+    <<: *api-base
+    command: >
+      celery -A app.celery_app beat
+      --loglevel=info
+      --scheduler redbeat.RedBeatScheduler
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "0.5"
+
+  # ── Celery workers: browser headless (5 реплик) ───────────────────────────
+  worker-browser-headless-1:
+    <<: *browser-base
+    command: >
+      celery -A app.celery_app worker
+      --queues=browser_headless
+      --concurrency=1
+      --pool=solo
+      --loglevel=info
+      --hostname=headless-1@%h
+    deploy:
+      resources:
+        limits:
+          memory: 3G
+          cpus: "2.0"
+
+  worker-browser-headless-2:
+    <<: *browser-base
+    command: >
+      celery -A app.celery_app worker
+      --queues=browser_headless
+      --concurrency=1
+      --pool=solo
+      --loglevel=info
+      --hostname=headless-2@%h
+    deploy:
+      resources:
+        limits:
+          memory: 3G
+          cpus: "2.0"
+
+  worker-browser-headless-3:
+    <<: *browser-base
+    command: >
+      celery -A app.celery_app worker
+      --queues=browser_headless
+      --concurrency=1
+      --pool=solo
+      --loglevel=info
+      --hostname=headless-3@%h
+    deploy:
+      resources:
+        limits:
+          memory: 3G
+          cpus: "2.0"
+
+  worker-browser-headless-4:
+    <<: *browser-base
+    command: >
+      celery -A app.celery_app worker
+      --queues=browser_headless
+      --concurrency=1
+      --pool=solo
+      --loglevel=info
+      --hostname=headless-4@%h
+    deploy:
+      resources:
+        limits:
+          memory: 3G
+          cpus: "2.0"
+
+  worker-browser-headless-5:
+    <<: *browser-base
+    command: >
+      celery -A app.celery_app worker
+      --queues=browser_headless
+      --concurrency=1
+      --pool=solo
+      --loglevel=info
+      --hostname=headless-5@%h
+    deploy:
+      resources:
+        limits:
+          memory: 3G
+          cpus: "2.0"
+
+  # ── Celery workers: browser headed + Xvfb (2 реплики) ────────────────────
+  worker-browser-headed-1:
+    <<: *browser-base
+    command: >
+      bash -c "
+        Xvfb :99 -screen 0 1920x1080x24 -ac &
+        sleep 1
+        DISPLAY=:99 celery -A app.celery_app worker
+          --queues=browser_headed
+          --concurrency=1
+          --pool=solo
+          --loglevel=info
+          --hostname=headed-1@%h
+      "
+    environment:
+      DISPLAY: ":99"
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: "3.0"
+
+  worker-browser-headed-2:
+    <<: *browser-base
+    command: >
+      bash -c "
+        Xvfb :98 -screen 0 1920x1080x24 -ac &
+        sleep 1
+        DISPLAY=:98 celery -A app.celery_app worker
+          --queues=browser_headed
+          --concurrency=1
+          --pool=solo
+          --loglevel=info
+          --hostname=headed-2@%h
+      "
+    environment:
+      DISPLAY: ":98"
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: "3.0"
+
+  # ── Prometheus ────────────────────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.45.0
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=30d"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+
+  # ── Grafana ───────────────────────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:10.3.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
+      GF_SERVER_ROOT_URL: https://smartlms.company.local/grafana
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./grafana/datasources:/etc/grafana/provisioning/datasources:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus
+
+  # ── Elasticsearch ─────────────────────────────────────────────────────────
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.12.0
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      ES_JAVA_OPTS: "-Xms2g -Xmx2g"
+      xpack.security.enabled: "false"
+    volumes:
+      - elastic_data:/usr/share/elasticsearch/data
+    ports:
+      - "127.0.0.1:9200:9200"
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+
+  # ── Kibana ────────────────────────────────────────────────────────────────
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.12.0
+    restart: unless-stopped
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+    ports:
+      - "127.0.0.1:5601:5601"
+    depends_on:
+      - elasticsearch
+
+  # ── Filebeat (Docker log shipping → Elasticsearch) ───────────────────────
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:8.12.0
+    restart: unless-stopped
+    user: root
+    volumes:
+      - ./filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - elasticsearch
+
+  # ── pgbackrest (инкрементальные бекапы каждый час) ────────────────────────
+  pgbackrest:
+    image: pgbackrest/pgbackrest:latest
+    restart: unless-stopped
+    volumes:
+      - ./pgbackrest/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
+      - backup_data:/var/lib/pgbackrest
+    command: >
+      sh -c "
+        while true; do
+          pgbackrest --stanza=smartlms backup --type=incr || true
+          sleep 3600
+        done
+      "
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+
+volumes:
+  pg_primary_data:
+  pg_replica1_data:
+  redis_master_data:
+  uploads_data:
+  frontend_dist:
+  prometheus_data:
+  grafana_data:
+  elastic_data:
+  backup_data:
+
+networks:
+  default:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/24

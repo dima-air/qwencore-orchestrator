@@ -1,0 +1,73 @@
+# SmartLMS Prometheus Configuration
+# Scrapes: SmartLMS API metrics, Celery (Flower), PostgreSQL, Redis, Nginx
+
+global:
+  scrape_interval:     15s
+  evaluation_interval: 15s
+  scrape_timeout:      10s
+  external_labels:
+    environment: production
+    project: smartlms
+
+# ── Alerting (optional — раскомментировать при наличии Alertmanager) ──────────
+# alerting:
+#   alertmanagers:
+#     - static_configs:
+#         - targets: ["alertmanager:9093"]
+
+# ── Rule files ────────────────────────────────────────────────────────────────
+rule_files:
+  - "rules/*.yml"
+
+# ── Scrape configs ─────────────────────────────────────────────────────────────
+scrape_configs:
+
+  # SmartLMS API — собственные бизнес-метрики
+  - job_name: smartlms_api
+    static_configs:
+      - targets:
+          - api-1:8000
+          - api-2:8000
+          - api-3:8000
+    metrics_path: /api/metrics
+    scheme: http
+    # В production — закрыть /api/metrics за сетью (nginx allow/deny)
+
+  # Prometheus self-monitoring
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # Nginx (nginx-prometheus-exporter, если используется)
+  # - job_name: nginx
+  #   static_configs:
+  #     - targets: ["nginx-exporter:9113"]
+
+  # PostgreSQL (postgres_exporter)
+  - job_name: postgresql
+    static_configs:
+      - targets: ["postgres-exporter:9187"]
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+
+  # Redis (redis_exporter)
+  - job_name: redis
+    static_configs:
+      - targets: ["redis-exporter:9121"]
+
+  # Celery workers через Flower (/metrics эндпоинт, если установлен)
+  # - job_name: celery_flower
+  #   static_configs:
+  #     - targets: ["flower:5555"]
+  #   metrics_path: /metrics
+
+  # Node Exporter (хост-метрики CPU/RAM/Disk)
+  - job_name: node
+    static_configs:
+      - targets: ["node-exporter:9100"]
+    relabel_configs:
+      - source_labels: [__address__]
+        regex: "(.*):.*"
+        target_label: host
+        replacement: "$1"

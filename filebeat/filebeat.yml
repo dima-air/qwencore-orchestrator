@@ -1,0 +1,45 @@
+# Filebeat configuration for SmartLMS
+# Собирает логи всех Docker-контейнеров → Elasticsearch
+
+filebeat.inputs:
+  - type: container
+    enabled: true
+    paths:
+      - /var/lib/docker/containers/*/*.log
+    processors:
+      - add_docker_metadata:
+          host: "unix:///var/run/docker.sock"
+      - decode_json_fields:
+          fields: ["message"]
+          target: "json"
+          overwrite_keys: true
+
+processors:
+  # Добавляем поле environment для разделения стендов
+  - add_fields:
+      target: ""
+      fields:
+        environment: production
+        project: smartlms
+
+  # Парсим Python-логи SmartLMS
+  - dissect:
+      tokenizer: "%{timestamp} %{level} %{logger}: %{message_text}"
+      field: "message"
+      target_prefix: "log"
+      ignore_failure: true
+
+output.elasticsearch:
+  hosts: ["elasticsearch:9200"]
+  index: "smartlms-logs-%{+yyyy.MM.dd}"
+  bulk_max_size: 2048
+
+setup.ilm.enabled: false
+setup.template.name: "smartlms-logs"
+setup.template.pattern: "smartlms-logs-*"
+setup.template.settings:
+  index.number_of_shards: 1
+  index.number_of_replicas: 0
+
+logging.level: warning
+logging.to_files: false

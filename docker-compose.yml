@@ -1,0 +1,176 @@
+# Полный стек: Postgres, Redis, API, Celery (default + browser ×2), beat, Vite UI.
+# Запуск одной командой из корня репозитория: npm start  (или: docker compose -f smartlms/docker-compose.yml up --build)
+# UI: http://localhost:5173  API: http://localhost:8000
+# SDO_ENCRYPTION_KEY по умолчанию — только для локального Docker; в проде задайте в .env или окружении.
+x-smartlms-sdo-key: &smartlms-sdo-key
+  SDO_ENCRYPTION_KEY: ${SDO_ENCRYPTION_KEY:-b5oUpAJEA09ZlC7kdPjW_McAaGZh0Z7RKRKt9dHhLsE=}
+
+# Общие переменные для процессов, где грузится Settings (alembic, Celery): иначе JWT_SECRET по умолчанию
+# при DEBUG=false падает валидация.
+x-smartlms-backend-env: &smartlms-backend-env
+  <<: *smartlms-sdo-key
+  JWT_SECRET: ${JWT_SECRET:-change-me-in-production-min-32-chars!!}
+  DEBUG: "true"
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: smartlms
+      POSTGRES_PASSWORD: smartlms
+      POSTGRES_DB: smartlms
+    volumes:
+      - smartlms_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U smartlms -d smartlms"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'python -c "import urllib.request; urllib.request.urlopen(''http://127.0.0.1:8000/api/ready'', timeout=5).read()"',
+        ]
+      interval: 15s
+      timeout: 6s
+      retries: 5
+      start_period: 50s
+    volumes:
+      - smartlms_uploads:/app/data/uploads
+    environment:
+      <<: *smartlms-backend-env
+      DATABASE_URL: postgresql+psycopg://smartlms:smartlms@db:5432/smartlms
+      CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+      BOOTSTRAP_ADMIN_LOGIN: ${BOOTSTRAP_ADMIN_LOGIN:-admin}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-admin}
+      TEST_SEED_VIEWER_LOGIN: ${TEST_SEED_VIEWER_LOGIN:-viewer}
+      TEST_SEED_VIEWER_PASSWORD: ${TEST_SEED_VIEWER_PASSWORD:-}
+      TEST_SEED_OPERATOR_LOGIN: ${TEST_SEED_OPERATOR_LOGIN:-operator}
+      TEST_SEED_OPERATOR_PASSWORD: ${TEST_SEED_OPERATOR_PASSWORD:-}
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Vue (Vite): прокси /api → api:8000 (SMARTLMS_DEV_API_URL).
+  web:
+    image: node:20-bookworm-slim
+    working_dir: /app
+    ports:
+      - "5173:5173"
+    environment:
+      SMARTLMS_DEV_API_URL: http://api:8000
+      npm_config_update_notifier: "false"
+      # Тома с Windows/macOS часто не шлют inotify — polling для HMR
+      CHOKIDAR_USEPOLLING: "true"
+    volumes:
+      - ./frontend:/app
+      - smartlms_web_node_modules:/app/node_modules
+    command: >
+      sh -c "npm ci && exec npm run dev -- --host 0.0.0.0 --port 5173"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    # default — основная очередь (наряды ЕСПП, beat); celery — имя по умолчанию в старых конфигах Celery.
+    command: sh -c "alembic upgrade head && celery -A app.celery_app:celery_app worker -l INFO -Q default,celery"
+    environment:
+      <<: *smartlms-backend-env
+      DATABASE_URL: postgresql+psycopg://smartlms:smartlms@db:5432/smartlms
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Playwright + Chromium; очереди browser_headless / browser_headed (+ browser_queue для совместимости).
+  worker-browser:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.playwright
+    command: sh -c "alembic upgrade head && celery -A app.celery_app:celery_app worker -l INFO -Q browser_headless,browser_headed,browser_queue -c 2 --max-tasks-per-child=10"
+    init: true
+    shm_size: "512mb"
+    volumes:
+      - smartlms_uploads:/app/data/uploads
+    environment:
+      <<: *smartlms-backend-env
+      DATABASE_URL: postgresql+psycopg://smartlms:smartlms@db:5432/smartlms
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Второй воркер Playwright — те же очереди; увеличивает параллелизм при нескольких browser-задачах.
+  worker-browser-2:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.playwright
+    command: sh -c "alembic upgrade head && celery -A app.celery_app:celery_app worker -l INFO -Q browser_headless,browser_headed,browser_queue -c 2 --max-tasks-per-child=10"
+    init: true
+    shm_size: "512mb"
+    volumes:
+      - smartlms_uploads:/app/data/uploads
+    environment:
+      <<: *smartlms-backend-env
+      DATABASE_URL: postgresql+psycopg://smartlms:smartlms@db:5432/smartlms
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: sh -c "alembic upgrade head && celery -A app.celery_app:celery_app beat -l INFO"
+    environment:
+      <<: *smartlms-backend-env
+      DATABASE_URL: postgresql+psycopg://smartlms:smartlms@db:5432/smartlms
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      CELERY_BEAT_ENABLED: "true"
+      SDO_HEALTH_BEAT_INTERVAL_MINUTES: ${SDO_HEALTH_BEAT_INTERVAL_MINUTES:-15}
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  smartlms_pg:
+  smartlms_uploads:
+  smartlms_web_node_modules:
