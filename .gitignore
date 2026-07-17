@@ -44,7 +44,6 @@ data/
 # Папка с загрузками (SCORM-курсы, Excel, картинки)
 backend/data/uploads/
 data/uploads/
-frontend/
 
 # Локальная векторная база данных Chroma (RAG)
 backend/tests/

@@ -12,6 +12,7 @@ import json
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
+from pydantic import BaseModel
 
 from app.api.deps import require_admin
 from app.db.session import get_db
@@ -35,6 +36,8 @@ from app.services.robin_orchestrator import (
 )
 from app.services.scenario_orchestrator import orchestrator
 from app.services.sensitive_params_redact import redact_orchestrator_launch_params
+
+from app.agent_system.core_orchestrator import orchestrator_app
 
 router = APIRouter(prefix="/orchestrator", tags=["orchestrator"])
 
@@ -224,3 +227,36 @@ async def orchestrator_run_stream(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+#Добавление ИИ-оркестратора
+class AIOrchestratorRequest(BaseModel):
+    request_text: str
+
+@router.post("/ai-run")
+def run_ai_orchestrator(
+        payload: AIOrchestratorRequest,
+        _admin: User = Depends(require_admin)
+):
+    """
+    Интеллектуальный разбор задач с использованием локальной модели Qwen 2.5:7b
+    Автоматически классифицирует запросы и динамически проектирует ИИ-агентов
+    """
+    if not payload.request_text.strip():
+        raise HTTPException(status_code=400, detail="Запрос не может быть пустым")
+
+    try:
+        initial_state = {
+            "original_request": payload.request_text,
+            "errors": []
+        }
+
+        result = orchestrator_app.invoke(initial_state)
+
+        return {
+            "status": "success",
+            "category": result.get("task_category"),
+            "response": result.get("final_response"),
+            "errors": result.get("errors", [])
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Ошибка графа ИИ: {str(e)}")

@@ -1,0 +1,295 @@
+/* Дизайн-токены SmartLMS (ADT / EchoReg palette, см. docs/Project.md) */
+:root {
+  /* Алиасы sdo-* для согласованности с макетом СДО */
+  --sdo-primary: #2563eb;
+  --sdo-primary-hover: #1d4ed8;
+  --sdo-primary-light: #eff6ff;
+  --sdo-surface: #ffffff;
+  --sdo-surface-alt: #f8fafc;
+  --sdo-sidebar: #36363e;
+  --sdo-sidebar-hover: #4b4b54;
+  --sdo-border: #e2e8f0;
+  --sdo-text: #0f172a;
+  --sdo-text-secondary: #64748b;
+  --sdo-text-muted: #94a3b8;
+  --sdo-radius: 0.5rem;
+
+  /* EchoReg app/globals.css — семантика Next/Tailwind */
+  --foreground: var(--sdo-text);
+  --background: var(--sdo-surface-alt);
+
+  /* EchoReg tailwind: text-sm для UI, body для длинного текста */
+  /* Enterprise dense: единый шаг и уровни плотности */
+  --slms-font-size-ui: 0.8125rem;
+  --slms-font-size-body: 0.9375rem;
+  --slms-space-1: 4px;
+  --slms-space-2: 8px;
+  --slms-space-3: 12px;
+  --slms-space-4: 16px;
+  --slms-density-global: 1;
+  --slms-density-table: 0.5;
+  --slms-density-toolbar: 0.75;
+  --slms-density-form: 1;
+  --slms-radius-sm: 4px;
+  --slms-control-height: 32px;
+  --slms-control-height-dense: 28px;
+  /* App bar + drawer: одна линия с Vuetify defaults */
+  --slms-header-height: 3rem;
+  /* Контент страницы: горизонтальные/вертикальные отступы контейнера */
+  --slms-page-padding-x: 12px;
+  --slms-page-padding-y: 12px;
+
+  --slms-color-primary: var(--sdo-primary);
+  --slms-color-primary-light: var(--sdo-primary-light);
+  --slms-color-accent: var(--sdo-primary-hover);
+  --slms-color-surface: var(--sdo-surface-alt);
+  --slms-color-sidebar: var(--sdo-sidebar);
+  --slms-color-sidebar-hover: var(--sdo-sidebar-hover);
+  --slms-color-border: var(--sdo-border);
+  --slms-color-text: var(--sdo-text);
+  --slms-color-text-secondary: var(--sdo-text-secondary);
+  --slms-color-success: #16a34a;
+  --slms-color-error: #dc2626;
+  --slms-color-warning: #ca8a04;
+  --slms-color-info: var(--sdo-primary);
+  --slms-radius-md: 6px;
+  --slms-shadow-soft: 0 1px 3px 0 rgb(0 0 0 / 0.06);
+  /* EchoReg tailwind theme.extend.boxShadow */
+  --slms-shadow-sdo: 0 1px 3px 0 rgb(0 0 0 / 0.06);
+  --slms-shadow-sdo-md:
+    0 4px 6px -1px rgb(0 0 0 / 0.06),
+    0 2px 4px -2px rgb(0 0 0 / 0.04);
+  --slms-font-display: "Noto Sans", ui-sans-serif, system-ui, sans-serif;
+  --slms-font-body: "Noto Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sdo: var(--slms-font-body);
+  /* ApexCharts / графики СЦО (читаются в JS через getSlmsChartTheme) */
+  --slms-chart-primary: var(--sdo-primary);
+  --slms-chart-secondary: var(--sdo-text-secondary);
+  --slms-duration-fast: 0.18s;
+  --slms-ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* ProgressLoader «РЖД»: сталь, бордовый акцент, золото обода */
+  --slms-rzd-steel: #475569;
+  --slms-rzd-rail: #1e293b;
+  --slms-rzd-rail-muted: #94a3b8;
+  --slms-rzd-crimson: #b91c1c;
+  --slms-rzd-gold: #ca8a04;
+
+  /* ProgressLoader: премиальная подсистема (надстройка над sdo-*) */
+  --slms-font-loader-display: "Fraunces", "Noto Serif", ui-serif, Georgia, serif;
+  --slms-font-loader-ui: "Plus Jakarta Sans", "Noto Sans", ui-sans-serif, system-ui, sans-serif;
+  --slms-loader-sheen: linear-gradient(
+    125deg,
+    rgba(255, 255, 255, 0.55) 0%,
+    rgba(255, 255, 255, 0) 42%,
+    rgba(255, 255, 255, 0.35) 58%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  --slms-loader-shadow-elevated:
+    0 4px 6px -1px rgb(15 23 42 / 0.07),
+    0 12px 28px -8px rgb(15 23 42 / 0.12),
+    0 0 0 1px rgb(255 255 255 / 0.55) inset;
+  --slms-loader-glow-primary: 0 0 32px rgb(37 99 235 / 0.22);
+}
+
+@media (min-width: 960px) {
+  :root {
+    --slms-page-padding-x: 16px;
+    --slms-page-padding-y: 14px;
+  }
+}
+
+@media (min-width: 1440px) {
+  :root {
+    --slms-page-padding-x: 20px;
+    --slms-page-padding-y: 16px;
+  }
+}
+
+/* EchoReg app/globals.css — body */
+body {
+  margin: 0;
+  color: var(--foreground);
+  background: var(--background);
+  padding-left: env(safe-area-inset-left, 0);
+  padding-right: env(safe-area-inset-right, 0);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Видимый focus для клавиатуры */
+:focus-visible {
+  outline: 2px solid var(--slms-color-primary);
+  outline-offset: 2px;
+}
+
+::selection {
+  background-color: rgba(37, 99, 235, 0.22);
+  color: var(--slms-color-text);
+}
+
+/* Пропуск к основному содержимому (a11y) */
+.slms-skip-link {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.slms-skip-link:focus-visible {
+  position: fixed;
+  left: 12px;
+  top: 12px;
+  z-index: 10010;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 10px 18px;
+  clip: auto;
+  overflow: visible;
+  white-space: normal;
+  border-radius: var(--slms-radius-md);
+  background: var(--slms-color-primary);
+  color: #fff;
+  font-family: var(--slms-font-body);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  text-decoration: none;
+  box-shadow: var(--slms-shadow-soft);
+}
+
+.slms-main-surface {
+  background-color: var(--sdo-surface-alt);
+}
+
+/* Контейнеры страниц: max-width как EchoReg Container (1440px); отступы — токены (--slms-page-padding-*) */
+.slms-page {
+  width: 100%;
+  margin-inline: auto;
+  max-width: 1440px;
+}
+
+.v-container.slms-page {
+  padding-left: var(--slms-page-padding-x) !important;
+  padding-right: var(--slms-page-padding-x) !important;
+  padding-top: var(--slms-page-padding-y) !important;
+  padding-bottom: var(--slms-page-padding-y) !important;
+}
+.slms-page--narrow {
+  max-width: 960px;
+}
+.slms-page--wide {
+  max-width: 1600px;
+}
+
+.slms-page--compact {
+  max-width: 720px;
+}
+
+.slms-page--xs {
+  max-width: 560px;
+}
+
+/* Панель на surface + тонкая граница (карточки без тени) */
+.slms-surface-panel {
+  background: var(--sdo-surface);
+  border: 1px solid var(--sdo-border);
+  border-radius: var(--slms-radius-md);
+}
+
+/* Ряд кнопок/фильтров под app bar */
+.slms-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--slms-space-2);
+  margin-bottom: var(--slms-space-3);
+}
+
+.slms-toolbar--align-end {
+  align-items: flex-end;
+}
+
+.slms-toolbar--spread {
+  justify-content: space-between;
+}
+
+.slms-toolbar--flush {
+  margin-bottom: 0;
+}
+
+/* Заголовок секции на странице */
+.slms-section-title {
+  font-family: var(--slms-font-display);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+  margin: 0 0 var(--slms-space-2);
+  letter-spacing: 0.01em;
+}
+
+/* Split: основная колонка + боковая (формы / превью) */
+.slms-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--slms-space-3);
+  align-items: flex-start;
+}
+
+/* Layout-паттерны: см. компоненты SlmsPageHeader / SlmsPageFilters / SlmsPageSplit в components/layout */
+
+/* Sticky-действия внизу формы (плотный режим) */
+.slms-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--slms-space-2);
+  padding-top: var(--slms-space-3);
+  margin-top: var(--slms-space-2);
+  border-top: 1px solid var(--sdo-border);
+}
+
+/* Таблицы: плотная сетка и заголовок (v-data-table / v-data-table-server) */
+.slms-data-table thead th {
+  font-size: var(--slms-font-size-ui) !important;
+  font-weight: 600 !important;
+  white-space: nowrap;
+}
+
+.slms-data-table .v-data-table-footer {
+  font-size: var(--slms-font-size-ui);
+}
+
+/* SlmsBtn — Compact Pro: плотные hit-area без «гигантских» кнопок */
+.slms-btn.v-btn {
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  min-height: 36px;
+  padding-inline: 14px;
+}
+.slms-btn.v-btn--size-small {
+  min-height: 32px;
+  min-width: 32px;
+  padding-inline: 8px;
+  font-weight: 600;
+}
+.slms-btn.v-btn--size-large {
+  min-height: 42px;
+  padding-inline: 18px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

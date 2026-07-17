@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy.exc import OperationalError
@@ -60,6 +61,7 @@ from app.models.user import User
 from app.monitoring.metrics import metrics_router
 from app.rate_limit import limiter
 from app.services.executor_xlsx_import import import_executors_from_path
+from fastapi.openapi.docs import get_swagger_ui_html
 
 logger = logging.getLogger(__name__)
 
@@ -164,7 +166,25 @@ def create_app() -> FastAPI:
     _configure_logging()
     apply_starlette_multipart_limits()
     settings = get_settings()
-    app = FastAPI(title=settings.app_name, version=__version__, lifespan=lifespan)
+    app = FastAPI(
+        title=settings.app_name,
+        version=__version__,
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None
+    )
+
+    @app.get("/docs", include_in_schema=False)
+    async def custom_swagger_ui_html():
+        return get_swagger_ui_html(
+            openapi_url=app.openapi_url,
+            title=app.title + " - Swagger UI",
+            oauth2_redirect_url=app.swagger_ui_oauth2_redirect_url,
+            # Используем стабильное и быстрое зеркало cdnjs
+            swagger_js_url="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/5.9.0/swagger-ui-bundle.js",
+            swagger_css_url="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/5.9.0/swagger-ui.css",
+        )
+
     origins = _cors_allow_origins()
     app.add_middleware(
         CORSMiddleware,
@@ -192,7 +212,7 @@ def create_app() -> FastAPI:
             detail = (base + extra)[:800]
         return JSONResponse(status_code=503, content={"detail": detail})
 
-    app.add_middleware(SecurityHeadersMiddleware)
+    #app.add_middleware(SecurityHeadersMiddleware)
     app.include_router(health_router, prefix="/api")
     app.include_router(branding_router, prefix="/api")
     app.include_router(auth_router, prefix="/api")
@@ -224,7 +244,30 @@ def create_app() -> FastAPI:
     app.include_router(sco_aihit_connections_router, prefix="/api")
     app.include_router(sco_router, prefix="/api")
     app.include_router(metrics_router, prefix="/api")
+
+    frontend_dist = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "frontend", "dist"))
+
+    # Если запуск идет из корня проекта и структура папок стандартная:
+    if not os.path.exists(frontend_dist):
+        # Резервный путь (если main.py лежит в корне бэкенда)
+        frontend_dist = os.path.abspath(os.path.join(os.path.dirname(__file__), "frontend", "dist"))
+
+    # 2. Монтируем статические файлы сборки
+    if os.path.exists(frontend_dist):
+        app.mount("/", StaticFiles(directory=frontend_dist, html=True), name="frontend")
+        logger.info(f"Интерфейс фронтенда (Production-сборка) успешно подключен из: {frontend_dist}")
+    else:
+        logger.warning(
+            f"Папка собранного фронтенда не найдена по пути: {frontend_dist}. "
+            f"Для работы в Production режиме запустите 'npm run build' в папке frontend. "
+            f"Для разработки используйте запуск Vite dev-server на порту 5173."
+        )
+
     return app
 
 
 app = create_app()
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("app.main:app", host="127.0.0.1", port=8000, reload=True)
